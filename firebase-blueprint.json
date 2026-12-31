@@ -1,0 +1,174 @@
+{
+  "entities": {
+    "NewsArticle": {
+      "title": "NewsArticle",
+      "description": "An editorial article managed through The Meridian private publishing studio and stored in news_articles.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Document identifier matching the Firestore document ID."
+        },
+        "slug": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "pattern": "^[a-z0-9\\-]+$",
+          "description": "URL-safe lowercase slug for /article/:slug."
+        },
+        "category": {
+          "type": "string",
+          "enum": ["GA", "MW", "AI", "EC", "CL", "HM", "IT"],
+          "description": "Section category code corresponding to the existing Meridian navigation desks."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 180,
+          "description": "Headline of the article."
+        },
+        "deck": {
+          "type": "string",
+          "maxLength": 420,
+          "description": "Subtitle displayed beneath the headline."
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 260,
+          "description": "Short summary shown on homepage cards and search results."
+        },
+        "author": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Reporter or author name."
+        },
+        "bureau": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Bureau location label."
+        },
+        "publishedAt": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Human-readable publication date."
+        },
+        "publishedIsoDate": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "maxLength": 10,
+          "description": "ISO calendar date (YYYY-MM-DD)."
+        },
+        "timeAgo": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Display relative timestamp label."
+        },
+        "readMinutes": {
+          "type": "number",
+          "description": "Estimated reading duration in minutes."
+        },
+        "imageUrl": {
+          "type": "string",
+          "maxLength": 1000,
+          "description": "Featured photograph URL (https://, http://, or verified app upload path)."
+        },
+        "imageAlt": {
+          "type": "string",
+          "maxLength": 220,
+          "description": "Accessible alternative text for the featured image."
+        },
+        "imageCaption": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Editorial caption shown beneath the featured photograph."
+        },
+        "additionalImages": {
+          "type": "array",
+          "description": "Bounded list (max 8) of additional article image objects with captions."
+        },
+        "pullQuote": {
+          "type": "string",
+          "maxLength": 360,
+          "description": "Optional pull quote displayed inside the article body."
+        },
+        "body": {
+          "type": "array",
+          "description": "Bounded list (max 120) of article body paragraphs."
+        },
+        "sourceUrl": {
+          "type": "string",
+          "maxLength": 1000,
+          "description": "Optional validated external source URL (http:// or https://)."
+        },
+        "seoTitle": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Optional custom SEO title."
+        },
+        "seoDescription": {
+          "type": "string",
+          "maxLength": 260,
+          "description": "Optional custom SEO description."
+        },
+        "placement": {
+          "type": "string",
+          "enum": ["hero", "secondary", "spotlight", "wire"],
+          "description": "Preferred front-page layout slot."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["draft", "published"],
+          "description": "Publication visibility state. Only published articles are publicly readable."
+        },
+        "isCustom": {
+          "type": "boolean",
+          "description": "True for articles authored in /publish-news."
+        },
+        "createdAt": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "ISO timestamp when the article record was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "ISO timestamp when the article record was last updated."
+        }
+      },
+      "required": [
+        "id",
+        "slug",
+        "category",
+        "title",
+        "deck",
+        "summary",
+        "author",
+        "bureau",
+        "publishedAt",
+        "publishedIsoDate",
+        "readMinutes",
+        "imageAlt",
+        "imageCaption",
+        "pullQuote",
+        "body",
+        "placement",
+        "status",
+        "isCustom",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/news_articles/{articleId}": {
+      "schema": {
+        "$ref": "#/entities/NewsArticle"
+      },
+      "description": "Persistent news articles collection. Public visitors may read only documents where status == 'published'. All create, update, and delete operations are server-only via authenticated Express/Netlify Functions using PUBLISH_ACCESS_KEY."
+    }
+  }
+}

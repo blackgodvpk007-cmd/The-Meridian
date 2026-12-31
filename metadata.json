@@ -1,0 +1,6 @@
+{
+  "name": "The Meridian",
+  "description": "An independent international broadsheet covering global affairs, markets, technology, economy, culture, health, and trade.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
