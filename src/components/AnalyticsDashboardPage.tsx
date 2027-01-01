@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
+  Activity,
   AlertCircle,
   ArrowDownRight,
   ArrowLeft,
@@ -7,6 +8,8 @@ import {
   ArrowUpRight,
   BarChart3,
   Calendar,
+  Check,
+  Copy,
   ExternalLink,
   Globe,
   Info,
@@ -19,6 +22,14 @@ import {
   TrendingUp,
   Users,
 } from 'lucide-react';
+import {
+  ANALYTICS_TAG_SNIPPET,
+  DEFAULT_GA4_MEASUREMENT_ID,
+  DEFAULT_GA4_STREAM_ID,
+  DEFAULT_GTM_CONTAINER_ID,
+  sendAnalyticsPing,
+  type PingVerificationResult,
+} from '../lib/analytics';
 import type { Article } from '../types/news';
 import { CATEGORY_LABEL_MAP } from '../utils/newsLogic';
 import {
@@ -53,8 +64,12 @@ interface AuthStatus {
 }
 
 interface Ga4ConfigStatus {
-  measurementId: string | null;
+  measurementId: string;
   measurementIdConfigured: boolean;
+  streamId?: string;
+  streamIdConfigured?: boolean;
+  gtmContainerId?: string;
+  gtmContainerIdConfigured?: boolean;
   propertyIdConfigured: boolean;
   serviceAccountConfigured: boolean;
   missing: string[];
@@ -281,6 +296,29 @@ export function AnalyticsDashboardPage({
   const [loadingReport, setLoadingReport] = useState(false);
   const [reportError, setReportError] = useState<string | null>(null);
   const [filterError, setFilterError] = useState<string | null>(null);
+  const [copiedSnippet, setCopiedSnippet] = useState(false);
+  const [lastPingResult, setLastPingResult] = useState<PingVerificationResult | null>(null);
+  const [pinging, setPinging] = useState(false);
+
+  const handleTestPing = () => {
+    setPinging(true);
+    try {
+      const res = sendAnalyticsPing('analytics_test_ping');
+      setLastPingResult(res);
+    } finally {
+      setTimeout(() => setPinging(false), 300);
+    }
+  };
+
+  const handleCopySnippet = async () => {
+    try {
+      await navigator.clipboard.writeText(ANALYTICS_TAG_SNIPPET);
+      setCopiedSnippet(true);
+      setTimeout(() => setCopiedSnippet(false), 2000);
+    } catch {
+      setCopiedSnippet(false);
+    }
+  };
 
   const activeRangePreview = useMemo(
     () =>
@@ -864,37 +902,102 @@ export function AnalyticsDashboardPage({
           </div>
         )}
 
+        {/* Live Tagging Verification Bar (real public IDs — zero synthetic report data) */}
+        <section
+          aria-label="Tracking tag status"
+          className="rounded-sm border border-[#66001F]/25 bg-[#FFD8BE]/45 p-4 sm:p-5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-[#1A5D3B]">
+                <Activity className="h-4 w-4" aria-hidden="true" />
+                Live tracking tag active
+              </span>
+              <span className="font-mono text-[11px] text-[#231115]">
+                GA4:{' '}
+                <strong>{report?.configStatus.measurementId || DEFAULT_GA4_MEASUREMENT_ID}</strong>
+              </span>
+              <span className="font-mono text-[11px] text-[#231115]">
+                Stream: <strong>{report?.configStatus.streamId || DEFAULT_GA4_STREAM_ID}</strong>
+              </span>
+              <span className="font-mono text-[11px] text-[#231115]">
+                GTM: <strong>{report?.configStatus.gtmContainerId || DEFAULT_GTM_CONTAINER_ID}</strong>
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleTestPing}
+                disabled={pinging}
+                className="inline-flex h-8 items-center gap-1.5 rounded-sm bg-[#66001F] px-3 text-xs font-semibold text-[#FFEEDD] transition-colors hover:bg-[#490016] disabled:opacity-60"
+              >
+                <Activity className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{pinging ? 'Sending…' : 'Send Test Ping'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleCopySnippet()}
+                className="inline-flex h-8 items-center gap-1.5 rounded-sm border border-[#66001F]/30 bg-[#FFEEDD] px-3 text-xs font-semibold text-[#231115] transition-colors hover:bg-[#FFD8BE]"
+              >
+                {copiedSnippet ? (
+                  <>
+                    <Check className="h-3.5 w-3.5 text-[#1A5D3B]" aria-hidden="true" />
+                    <span>Copied</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Copy Tag Snippet</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+
+          {lastPingResult && (
+            <p className="mt-2.5 border-t border-[#66001F]/15 pt-2.5 font-mono text-[11px] text-[#1A5D3B]">
+              Dispatched event <strong>{lastPingResult.event}</strong> to{' '}
+              {lastPingResult.measurementId} (Stream {lastPingResult.streamId}) at{' '}
+              {new Date(lastPingResult.timestamp).toLocaleTimeString('en-US')}. Check GA4 Realtime
+              or DebugView to confirm receipt.
+            </p>
+          )}
+        </section>
+
         {report && !report.configured && (
           <section
-            aria-label="GA4 setup required"
+            aria-label="GA4 reporting credentials required"
             className="rounded-sm border-2 border-[#66001F]/35 bg-[#FFD8BE]/65 p-6"
           >
             <div className="flex items-start gap-3">
               <Info className="mt-0.5 h-5 w-5 shrink-0 text-[#66001F]" aria-hidden="true" />
               <div className="min-w-0 flex-1">
                 <h2 className="font-editorial text-xl font-bold text-[#231115]">
-                  Connect Google Analytics 4 to view live metrics
+                  Add GA4 Reporting Credentials to Load Historical Metrics
                 </h2>
                 <p className="mt-1 text-sm text-[#4F3238]">
-                  No sample or placeholder numbers are shown here. Add the environment variables
-                  below in AI Studio Secrets or Netlify Site Configuration, then refresh this page.
+                  Visitor tracking is live on your site with <strong>{report.configStatus.measurementId}</strong>{' '}
+                  and GTM <strong>{report.configStatus.gtmContainerId}</strong>. No sample or fake
+                  numbers are shown below. Add the two server-side secrets below in Netlify
+                  Environment Variables (then redeploy) to load real GA4 reports here.
                 </p>
                 <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
                   {[
                     {
                       name: 'GA4_MEASUREMENT_ID',
                       ok: report.configStatus.measurementIdConfigured,
-                      desc: 'Tracks visitors on public pages (e.g. G-XXXXXXXXXX)',
+                      desc: `Public web stream active (${report.configStatus.measurementId}).`,
                     },
                     {
                       name: 'GA4_PROPERTY_ID',
                       ok: report.configStatus.propertyIdConfigured,
-                      desc: 'Numeric property ID from GA4 Admin → Property Details',
+                      desc: 'Numeric property ID from GA4 Admin → Property Details (NOT the stream ID).',
                     },
                     {
                       name: 'GA4_SERVICE_ACCOUNT_JSON',
                       ok: report.configStatus.serviceAccountConfigured,
-                      desc: 'Google Cloud service account JSON with Viewer role on GA4',
+                      desc: 'Google Cloud service account JSON with Viewer role on your GA4 property.',
                     },
                   ].map((item) => (
                     <div

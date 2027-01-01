@@ -10,6 +10,8 @@ import {
   fetchAnalyticsReport,
   Ga4ServiceError,
   getPublicGa4MeasurementId,
+  getPublicGa4StreamId,
+  getPublicGtmContainerId,
 } from './analyticsService';
 
 interface FirebaseAppletConfig {
@@ -771,7 +773,9 @@ export function createNewsApiApp() {
 
     if (envKey.length === 0 && !storedAuth) {
       res.status(409).json({
-        error: 'PUBLISH_ACCESS_KEY is not configured yet on the server.',
+        error: isNetlifyRuntime()
+          ? 'The owner access key is not active on this deploy. Set PUBLISH_ACCESS_KEY in your Netlify environment variables (Functions scope), then publish a new deploy.'
+          : 'PUBLISH_ACCESS_KEY is not configured yet on the server.',
       });
       return;
     }
@@ -977,10 +981,14 @@ export function createNewsApiApp() {
     }
   });
 
-  // Public: return ONLY the GA4 Measurement ID (never property ID or service account credentials)
+  // Public: return ONLY public GA4/GTM web tracking IDs (never property ID or service account credentials)
   app.get('/api/analytics/config', (_req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'public, max-age=300');
-    res.json({ measurementId: getPublicGa4MeasurementId() });
+    res.json({
+      measurementId: getPublicGa4MeasurementId(),
+      streamId: getPublicGa4StreamId(),
+      gtmContainerId: getPublicGtmContainerId(),
+    });
   });
 
   // Protected: owner-only GA4 analytics report endpoint reusing PUBLISH_ACCESS_KEY session auth

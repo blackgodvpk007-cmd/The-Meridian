@@ -24,9 +24,17 @@ interface Ga4RunReportResponse {
   }>;
 }
 
+export const DEFAULT_GA4_MEASUREMENT_ID = 'G-8PY9823RK2';
+export const DEFAULT_GA4_STREAM_ID = '16663563536';
+export const DEFAULT_GTM_CONTAINER_ID = 'GTM-PP2M383X';
+
 export interface Ga4ConfigStatus {
-  measurementId: string | null;
+  measurementId: string;
   measurementIdConfigured: boolean;
+  streamId: string;
+  streamIdConfigured: boolean;
+  gtmContainerId: string;
+  gtmContainerIdConfigured: boolean;
   propertyIdConfigured: boolean;
   serviceAccountConfigured: boolean;
   missing: string[];
@@ -145,9 +153,19 @@ export interface AnalyticsReportPayload {
 let cachedOAuthToken: { token: string; expiresAtMs: number; keyFingerprint: string } | null = null;
 const reportCache = new Map<string, { payload: AnalyticsReportPayload; cachedAtMs: number }>();
 
-export function getPublicGa4MeasurementId(): string | null {
+export function getPublicGa4MeasurementId(): string {
   const raw = (process.env.GA4_MEASUREMENT_ID || process.env.VITE_GA4_MEASUREMENT_ID || '').trim();
-  return isValidGa4MeasurementId(raw) ? raw : null;
+  return isValidGa4MeasurementId(raw) ? raw : DEFAULT_GA4_MEASUREMENT_ID;
+}
+
+export function getPublicGa4StreamId(): string {
+  const raw = (process.env.GA4_STREAM_ID || '').trim();
+  return raw && /^\d+$/.test(raw) ? raw : DEFAULT_GA4_STREAM_ID;
+}
+
+export function getPublicGtmContainerId(): string {
+  const raw = (process.env.GTM_CONTAINER_ID || process.env.VITE_GTM_CONTAINER_ID || '').trim();
+  return raw && /^GTM-[A-Z0-9]+$/i.test(raw) ? raw.toUpperCase() : DEFAULT_GTM_CONTAINER_ID;
 }
 
 function getPropertyId(): string | null {
@@ -179,17 +197,22 @@ function parseServiceAccount(): ServiceAccountCreds | null {
 
 export function getGa4ConfigStatus(): Ga4ConfigStatus {
   const measurementId = getPublicGa4MeasurementId();
+  const streamId = getPublicGa4StreamId();
+  const gtmContainerId = getPublicGtmContainerId();
   const propertyId = getPropertyId();
   const serviceAccount = parseServiceAccount();
   const missing: string[] = [];
 
-  if (!measurementId) missing.push('GA4_MEASUREMENT_ID');
   if (!propertyId) missing.push('GA4_PROPERTY_ID');
   if (!serviceAccount) missing.push('GA4_SERVICE_ACCOUNT_JSON');
 
   return {
     measurementId,
     measurementIdConfigured: Boolean(measurementId),
+    streamId,
+    streamIdConfigured: Boolean(streamId),
+    gtmContainerId,
+    gtmContainerIdConfigured: Boolean(gtmContainerId),
     propertyIdConfigured: Boolean(propertyId),
     serviceAccountConfigured: Boolean(serviceAccount),
     missing,
