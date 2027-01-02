@@ -1,9 +1,7 @@
-import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ChangeEvent } from 'react';
 import {
   ArrowLeft,
   Eye,
-  KeyRound,
-  LogOut,
   Pencil,
   Plus,
   Send,
@@ -26,13 +24,6 @@ interface PublishNewsPageProps {
   existingPublicArticles: Article[];
   onArticlesChanged: () => Promise<void>;
   onNavigateHome: () => void;
-}
-
-interface AuthStatus {
-  configured: boolean;
-  needsSetup: boolean;
-  authenticated: boolean;
-  usesEnvKey: boolean;
 }
 
 interface ArticleFormState {
@@ -125,14 +116,6 @@ export function PublishNewsPage({
   onArticlesChanged,
   onNavigateHome,
 }: PublishNewsPageProps) {
-  const [authStatus, setAuthStatus] = useState<AuthStatus | null>(null);
-  // Session token lives strictly in React memory (never localStorage / sessionStorage)
-  const [sessionToken, setSessionToken] = useState<string | null>(null);
-  const [accessKeyInput, setAccessKeyInput] = useState('');
-  const [confirmKeyInput, setConfirmKeyInput] = useState('');
-  const [authError, setAuthError] = useState<string | null>(null);
-  const [authBusy, setAuthBusy] = useState(false);
-
   const [managedArticles, setManagedArticles] = useState<Article[]>([]);
   const [loadingArticles, setLoadingArticles] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -144,53 +127,23 @@ export function PublishNewsPage({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [previewArticle, setPreviewArticle] = useState<Article | null>(null);
 
-  const authHeaders = useCallback(
-    (tokenOverride?: string | null): HeadersInit => {
-      const token = tokenOverride ?? sessionToken;
-      return token
-        ? { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }
-        : { 'Content-Type': 'application/json' };
-    },
-    [sessionToken],
-  );
+  const jsonHeaders = useCallback((): HeadersInit => ({ 'Content-Type': 'application/json' }), []);
 
-  const loadStatus = useCallback(async () => {
+  const loadManagedArticles = useCallback(async () => {
+    setLoadingArticles(true);
     try {
-      const res = await fetch('/api/publish/status');
+      const res = await fetch('/api/publish/articles');
+      if (!res.ok) {
+        throw new Error('Could not load articles.');
+      }
       const data = await res.json();
-      setAuthStatus(data);
+      setManagedArticles(Array.isArray(data.articles) ? data.articles : []);
     } catch {
-      setAuthError('Unable to reach the publishing server.');
+      setFeedback({ type: 'error', message: 'Could not load saved drafts and published articles.' });
+    } finally {
+      setLoadingArticles(false);
     }
   }, []);
-
-  const loadManagedArticles = useCallback(
-    async (tokenOverride?: string | null) => {
-      const token = tokenOverride ?? sessionToken;
-      if (!token) return;
-      setLoadingArticles(true);
-      try {
-        const res = await fetch('/api/publish/articles', {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        if (res.status === 401) {
-          setSessionToken(null);
-          setAuthError('Your session expired. Please enter your owner access key again.');
-          return;
-        }
-        if (!res.ok) {
-          throw new Error('Could not load articles.');
-        }
-        const data = await res.json();
-        setManagedArticles(Array.isArray(data.articles) ? data.articles : []);
-      } catch {
-        setFeedback({ type: 'error', message: 'Could not load saved drafts and published articles.' });
-      } finally {
-        setLoadingArticles(false);
-      }
-    },
-    [sessionToken],
-  );
 
   useEffect(() => {
     const prevTitle = document.title;
@@ -205,7 +158,7 @@ export function PublishNewsPage({
     const prevRobots = robotsMeta.content;
     robotsMeta.content = 'noindex, nofollow';
 
-    void loadStatus();
+    void loadManagedArticles();
 
     return () => {
       document.title = prevTitle;
@@ -217,97 +170,7 @@ export function PublishNewsPage({
         }
       }
     };
-  }, [loadStatus]);
-
-  useEffect(() => {
-    if (sessionToken) {
-      void loadManagedArticles(sessionToken);
-    }
-  }, [sessionToken, loadManagedArticles]);
-
-  const handleSetupKey = async (event: FormEvent) => {
-    event.preventDefault();
-    setAuthError(null);
-    if (accessKeyInput.trim().length < 10) {
-      setAuthError('Choose an owner access key of at least 10 characters.');
-      return;
-    }
-    if (accessKeyInput !== confirmKeyInput) {
-      setAuthError('The access keys do not match.');
-      return;
-    }
-    setAuthBusy(true);
-    try {
-      const res = await fetch('/api/publish/setup', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ accessKey: accessKeyInput.trim() }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setAuthError(data.error || 'Could not configure owner access key.');
-        return;
-      }
-      setSessionToken(data.token);
-      setAccessKeyInput('');
-      setConfirmKeyInput('');
-      setAuthStatus({ configured: true, needsSetup: false, authenticated: true, usesEnvKey: false });
-    } catch {
-      setAuthError('Could not contact server to configure the access key.');
-    } finally {
-      setAuthBusy(false);
-    }
-  };
-
-  const handleUnlock = async (event: FormEvent) => {
-    event.preventDefault();
-    setAuthError(null);
-    if (!accessKeyInput.trim()) {
-      setAuthError('Please enter your owner access key.');
-      return;
-    }
-    setAuthBusy(true);
-    try {
-      const res = await fetch('/api/publish/auth', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ accessKey: accessKeyInput.trim() }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setAuthError(data.error || 'Invalid owner access key.');
-        return;
-      }
-      setSessionToken(data.token);
-      setAccessKeyInput('');
-      setAuthStatus((prev) =>
-        prev ? { ...prev, authenticated: true } : { configured: true, needsSetup: false, authenticated: true, usesEnvKey: false },
-      );
-    } catch {
-      setAuthError('Unable to verify the access key right now.');
-    } finally {
-      setAuthBusy(false);
-    }
-  };
-
-  const handleLogout = async () => {
-    if (sessionToken) {
-      try {
-        await fetch('/api/publish/logout', {
-          method: 'POST',
-          headers: authHeaders(),
-        });
-      } catch {
-        // Ignore network failure while clearing in-memory session
-      }
-    }
-    setSessionToken(null);
-    setManagedArticles([]);
-    setEditingId(null);
-    setEditingStatus(null);
-    setForm(createEmptyForm());
-    setFeedback(null);
-  };
+  }, [loadManagedArticles]);
 
   const uploadSingleFile = async (file: File): Promise<string> => {
     if (file.size > 5 * 1024 * 1024) {
@@ -316,7 +179,7 @@ export function PublishNewsPage({
     const dataUrl = await readFileAsDataUrl(file);
     const res = await fetch('/api/publish/uploads', {
       method: 'POST',
-      headers: authHeaders(),
+      headers: jsonHeaders(),
       body: JSON.stringify({ dataUrl }),
     });
     const data = await res.json();
@@ -473,15 +336,10 @@ export function PublishNewsPage({
 
       const res = await fetch(endpoint, {
         method,
-        headers: authHeaders(),
+        headers: jsonHeaders(),
         body: JSON.stringify(payload),
       });
       const data = await res.json();
-      if (res.status === 401) {
-        setSessionToken(null);
-        setAuthError('Your session expired. Please unlock again.');
-        return;
-      }
       if (!res.ok) {
         setFeedback({ type: 'error', message: data.error || 'Could not save article.' });
         return;
@@ -529,13 +387,8 @@ export function PublishNewsPage({
     try {
       const res = await fetch(`/api/publish/articles/${encodeURIComponent(id)}`, {
         method: 'DELETE',
-        headers: authHeaders(),
+        headers: jsonHeaders(),
       });
-      if (res.status === 401) {
-        setSessionToken(null);
-        setAuthError('Your session expired. Please unlock again.');
-        return;
-      }
       if (!res.ok) {
         const data = await res.json();
         setFeedback({ type: 'error', message: data.error || 'Could not delete article.' });
@@ -558,113 +411,7 @@ export function PublishNewsPage({
     [form.bodyText],
   );
 
-  // Unauthenticated gate view
-  if (!sessionToken) {
-    const needsSetup = authStatus?.needsSetup === true;
-
-    return (
-      <div className="min-h-screen bg-[#FFEEDD] text-[#231115]">
-        <header className="border-b border-[#66001F]/20 bg-[#FFEEDD]">
-          <div className="mx-auto flex h-16 max-w-[1320px] items-center justify-between px-4 sm:px-6 lg:px-8">
-            <button
-              type="button"
-              onClick={onNavigateHome}
-              className="inline-flex items-center gap-2 text-xs font-semibold text-[#231115] transition-colors hover:text-[#66001F]"
-            >
-              <ArrowLeft className="h-4 w-4 text-[#66001F]" aria-hidden="true" />
-              <span>Return to The Meridian</span>
-            </button>
-            <span className="font-editorial text-xl font-bold text-[#231115]">The Meridian</span>
-          </div>
-        </header>
-
-        <main className="mx-auto flex max-w-md flex-col justify-center px-4 py-16 sm:py-24">
-          <div className="rounded-sm border border-[#66001F]/25 bg-[#FFD8BE]/65 p-7">
-            <div className="flex items-center gap-2 text-[#66001F]">
-              <KeyRound className="h-5 w-5" aria-hidden="true" />
-              <span className="text-xs font-bold tracking-wide">Private Editorial Access</span>
-            </div>
-
-            <h1 className="mt-3 font-editorial text-3xl font-bold leading-tight text-[#231115]">
-              {needsSetup ? 'Set Owner Access Key' : 'Enter Owner Access Key'}
-            </h1>
-
-            <p className="mt-2.5 text-sm leading-relaxed text-[#4F3238]">
-              {needsSetup
-                ? 'Create a private access key (at least 10 characters) to lock this publishing studio. You can also set PUBLISH_ACCESS_KEY in your server environment secrets.'
-                : 'This private publishing desk is restricted to the owner of The Meridian. Enter your access key to continue.'}
-            </p>
-
-            {authError && (
-              <p
-                role="alert"
-                className="mt-4 rounded-sm border border-[#66001F]/40 bg-[#FFEEDD] px-3 py-2 text-xs font-semibold text-[#66001F]"
-              >
-                {authError}
-              </p>
-            )}
-
-            <form
-              onSubmit={needsSetup ? handleSetupKey : handleUnlock}
-              className="mt-5 space-y-4"
-            >
-              <div>
-                <label
-                  htmlFor="owner-access-key"
-                  className="block text-xs font-semibold text-[#231115]"
-                >
-                  {needsSetup ? 'New Owner Access Key' : 'Owner Access Key'}
-                </label>
-                <input
-                  id="owner-access-key"
-                  type="password"
-                  value={accessKeyInput}
-                  onChange={(e) => setAccessKeyInput(e.target.value)}
-                  autoComplete={needsSetup ? 'new-password' : 'current-password'}
-                  placeholder={needsSetup ? 'Minimum 10 characters' : 'Enter your private key'}
-                  className="mt-1.5 h-11 w-full rounded-sm border border-[#66001F]/30 bg-[#FFEEDD] px-3 text-sm text-[#231115] placeholder:text-[#5C3A41]/70 focus:border-[#66001F] focus:outline-none"
-                />
-              </div>
-
-              {needsSetup && (
-                <div>
-                  <label
-                    htmlFor="confirm-access-key"
-                    className="block text-xs font-semibold text-[#231115]"
-                  >
-                    Confirm Access Key
-                  </label>
-                  <input
-                    id="confirm-access-key"
-                    type="password"
-                    value={confirmKeyInput}
-                    onChange={(e) => setConfirmKeyInput(e.target.value)}
-                    autoComplete="new-password"
-                    placeholder="Re-enter your private key"
-                    className="mt-1.5 h-11 w-full rounded-sm border border-[#66001F]/30 bg-[#FFEEDD] px-3 text-sm text-[#231115] placeholder:text-[#5C3A41]/70 focus:border-[#66001F] focus:outline-none"
-                  />
-                </div>
-              )}
-
-              <button
-                type="submit"
-                disabled={authBusy || !authStatus}
-                className="inline-flex h-11 w-full items-center justify-center rounded-sm bg-[#66001F] px-5 text-sm font-semibold text-[#FFEEDD] transition-colors hover:bg-[#490016] disabled:opacity-60"
-              >
-                {authBusy
-                  ? 'Verifying…'
-                  : needsSetup
-                    ? 'Set Key & Open Studio'
-                    : 'Unlock Publishing Studio'}
-              </button>
-            </form>
-          </div>
-        </main>
-      </div>
-    );
-  }
-
-  // Authenticated Publishing Studio
+  // Direct Publishing Studio (access key removed per user request)
   return (
     <div className="min-h-screen bg-[#FFEEDD] text-[#231115]">
       <header className="border-b-2 border-[#66001F] bg-[#FFEEDD]">
@@ -683,13 +430,13 @@ export function PublishNewsPage({
                 The Meridian — Publishing Studio
               </h1>
               <p className="mt-1 text-xs text-[#5C3A41]">
-                Private owner desk · Changes publish directly to the live website
+                Publishing desk · Changes publish directly to the live website
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5">
-            {editingId && (
+          {editingId && (
+            <div className="flex items-center gap-2.5">
               <button
                 type="button"
                 onClick={handleNewArticle}
@@ -698,16 +445,8 @@ export function PublishNewsPage({
                 <Plus className="h-3.5 w-3.5 text-[#66001F]" aria-hidden="true" />
                 <span>New Article</span>
               </button>
-            )}
-            <button
-              type="button"
-              onClick={handleLogout}
-              className="inline-flex h-9 items-center gap-1.5 rounded-sm bg-[#66001F] px-3.5 text-xs font-semibold text-[#FFEEDD] transition-colors hover:bg-[#490016]"
-            >
-              <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Lock Studio</span>
-            </button>
-          </div>
+            </div>
+          )}
         </div>
       </header>
 

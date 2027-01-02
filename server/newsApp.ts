@@ -2,7 +2,7 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { getApp, getApps, initializeApp } from 'firebase-admin/app';
+import { cert, getApp, getApps, initializeApp } from 'firebase-admin/app';
 import { getFirestore, type Firestore } from 'firebase-admin/firestore';
 import { getStorage } from 'firebase-admin/storage';
 import { resolveDateRange } from '../src/utils/analyticsLogic';
@@ -112,15 +112,44 @@ function readFirebaseConfig(): FirebaseAppletConfig {
 
 let cachedDb: Firestore | null = null;
 
+function getFirebaseServiceAccountCredential() {
+  const raw = (process.env.FIREBASE_SERVICE_ACCOUNT_JSON || '').trim();
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as {
+      project_id?: string;
+      client_email?: string;
+      private_key?: string;
+    };
+    if (
+      typeof parsed.client_email === 'string' &&
+      parsed.client_email.includes('@') &&
+      typeof parsed.private_key === 'string' &&
+      parsed.private_key.includes('PRIVATE KEY')
+    ) {
+      return cert({
+        projectId: parsed.project_id,
+        clientEmail: parsed.client_email,
+        privateKey: parsed.private_key.replace(/\\n/g, '\n'),
+      });
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 function getAdminApp() {
   const cfg = readFirebaseConfig();
   if (!cfg.projectId || cfg.projectId === 'remixed-project-id') {
     throw new Error('Firebase projectId is missing in firebase-applet-config.json.');
   }
+  const credential = getFirebaseServiceAccountCredential();
   return getApps().length
     ? getApp()
     : initializeApp({
         projectId: cfg.projectId,
+        ...(credential ? { credential } : {}),
         ...(cfg.storageBucket ? { storageBucket: cfg.storageBucket } : {}),
       });
 }
@@ -163,7 +192,7 @@ function respondWithFirestoreError(res: Response, err: unknown, fallbackMessage:
 }
 
 function isNetlifyRuntime(): boolean {
-  return Boolean(process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME);
+  return Boolean(process.env.VERCEL || process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME);
 }
 
 function ensureLocalDirs(): void {
@@ -710,11 +739,11 @@ export function createNewsApiApp() {
     });
   });
 
-  // First-run owner key setup (disabled when PUBLISH_ACCESS_KEY is set or running on Netlify)
+  // First-run owner key setup (disabled when PUBLISH_ACCESS_KEY is set or running in serverless hosting)
   app.post('/api/publish/setup', (req: Request, res: Response) => {
     if (isNetlifyRuntime()) {
       res.status(403).json({
-        error: 'Configure PUBLISH_ACCESS_KEY in your Netlify environment variables.',
+        error: 'Configure PUBLISH_ACCESS_KEY in your Vercel or Netlify environment variables.',
       });
       return;
     }
@@ -774,7 +803,7 @@ export function createNewsApiApp() {
     if (envKey.length === 0 && !storedAuth) {
       res.status(409).json({
         error: isNetlifyRuntime()
-          ? 'The owner access key is not active on this deploy. Set PUBLISH_ACCESS_KEY in your Netlify environment variables (Functions scope), then publish a new deploy.'
+          ? 'The owner access key is not active on this deploy. Set PUBLISH_ACCESS_KEY in your Vercel or Netlify environment variables, then trigger a new deploy.'
           : 'PUBLISH_ACCESS_KEY is not configured yet on the server.',
       });
       return;
@@ -804,8 +833,8 @@ export function createNewsApiApp() {
     res.json({ ok: true });
   });
 
-  // Protected: list all owner-managed articles (drafts + published) from news_articles
-  app.get('/api/publish/articles', requirePublisherAuth, async (_req: Request, res: Response) => {
+  // Public (key removed per owner request): list all managed articles (drafts + published) from news_articles
+  app.get('/api/publish/articles', async (_req: Request, res: Response) => {
     try {
       const snap = await getAdminDb().collection(COLLECTION_NAME).limit(100).get();
       const all = snap.docs
@@ -820,8 +849,8 @@ export function createNewsApiApp() {
     }
   });
 
-  // Protected: upload validated image (Firebase Storage when available, local uploads on non-Netlify Express)
-  app.post('/api/publish/uploads', requirePublisherAuth, async (req: Request, res: Response) => {
+  // Public (key removed per owner request): upload validated image (Firebase Storage when available, local uploads on non-serverless Express)
+  app.post('/api/publish/uploads', async (req: Request, res: Response) => {
     const body = req.body as Record<string, unknown> | undefined;
     const dataUrl = typeof body?.dataUrl === 'string' ? body.dataUrl : '';
     const match = dataUrl.match(/^data:(image\/(?:jpeg|png|webp|gif));base64,([A-Za-z0-9+/=]+)$/);
@@ -884,8 +913,8 @@ export function createNewsApiApp() {
     res.status(201).json({ url: `/api/uploads/${filename}` });
   });
 
-  // Protected: create new article in Firestore news_articles
-  app.post('/api/publish/articles', requirePublisherAuth, async (req: Request, res: Response) => {
+  // Public (key removed per owner request): create new article in Firestore news_articles
+  app.post('/api/publish/articles', async (req: Request, res: Response) => {
     try {
       const db = getAdminDb();
       const existingSnap = await db.collection(COLLECTION_NAME).limit(200).get();
@@ -906,8 +935,8 @@ export function createNewsApiApp() {
     }
   });
 
-  // Protected: update existing article in Firestore news_articles
-  app.put('/api/publish/articles/:id', requirePublisherAuth, async (req: Request, res: Response) => {
+  // Public (key removed per owner request): update existing article in Firestore news_articles
+  app.put('/api/publish/articles/:id', async (req: Request, res: Response) => {
     const id = String(req.params.id || '');
     if (!isValidDocId(id)) {
       res.status(400).json({ error: 'Invalid article ID.' });
@@ -949,8 +978,8 @@ export function createNewsApiApp() {
     }
   });
 
-  // Protected: delete article from Firestore news_articles
-  app.delete('/api/publish/articles/:id', requirePublisherAuth, async (req: Request, res: Response) => {
+  // Public (key removed per owner request): delete article from Firestore news_articles
+  app.delete('/api/publish/articles/:id', async (req: Request, res: Response) => {
     const id = String(req.params.id || '');
     if (!isValidDocId(id)) {
       res.status(400).json({ error: 'Invalid article ID.' });
